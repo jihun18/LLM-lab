@@ -105,7 +105,7 @@ globalThis.AnswerUI = (() => {
     return {kind, label, scope, confirmed, missing, issues, sources: used, text, displayText,
       verificationLabel: typeof v.display_label === 'string' ? v.display_label : ''};
   }
-  function render(out, text, verification, sources) {
+  function render(out, text, verification, sources, originals = new Map()) {
     const view = plan(text, verification, sources);
     out.replaceChildren(); out.classList.add('answer-card');
     const add = (parent, tag, content, className) => {
@@ -132,7 +132,14 @@ globalThis.AnswerUI = (() => {
       const detail = add(out, 'details', '', 'answer-details');
       add(detail, 'summary', `참고 근거 ${view.sources.length}개`);
       const list = add(detail, 'ul', '');
-      view.sources.forEach(source => add(list, 'li', `${source.source}#${source.heading}`));
+      view.sources.forEach(source => {
+        const originalName = originals.get(source.source);
+        const item = add(list, 'li', `${originalName || source.source} · ${source.heading}`);
+        if (originalName && /^Uploads\/[0-9A-Za-z가-힣._-]+-[0-9a-f]{10}\.md$/.test(source.source)) {
+          const link = add(item, 'a', ' · 원본 다운로드');
+          link.href = '/documents/original/' + encodeURIComponent(source.source.slice(8));
+        }
+      });
     }
     if (verification) {
       const detail = add(out, 'details', '', 'answer-details');
@@ -154,6 +161,7 @@ globalThis.AnswerUI = (() => {
 <script>
 const $ = id => document.getElementById(id);
 const modelProfiles = new Map();
+const originalNames = new Map();
 function message(role, text='') { const el=document.createElement('div'); el.className=`msg ${role}`; el.textContent=text; $('messages').append(el); $('messages').scrollTop=$('messages').scrollHeight; return el; }
 function updateModelHint(){const profile=modelProfiles.get($('model').value);$('modelHint').textContent=profile?.description||'설치된 Ollama 모델';}
 function updateScopeHint() {
@@ -168,7 +176,11 @@ async function loadDocuments(preferred = null) {
     if (!response.ok) throw new Error('목록 요청 실패');
     const data = await response.json();
     if (!Array.isArray(data.documents)) throw new Error('문서 목록 형식 오류');
-    const options = [['', '전체 Wiki·업로드 문서'], ...data.documents.filter(d => typeof d.wiki_file === 'string').map(d => [d.wiki_file, d.wiki_file])];
+    originalNames.clear();
+    for (const doc of data.documents) {
+      if (typeof doc.wiki_file === 'string' && typeof doc.original_name === 'string') originalNames.set(doc.wiki_file, doc.original_name);
+    }
+    const options = [['', '전체 Wiki·업로드 문서'], ...data.documents.filter(d => typeof d.wiki_file === 'string').map(d => [d.wiki_file, d.original_name || d.wiki_file])];
     if (selected && !options.some(([value]) => value === selected)) options.push([selected, '목록에 없는 선택 문서 · 다시 확인해주세요']);
     $('documentScope').replaceChildren();
     for (const [value, label] of options) { const option=document.createElement('option'); option.value=value; option.textContent=label; $('documentScope').append(option); }
@@ -212,7 +224,7 @@ $('chatForm').addEventListener('submit', async event => {
     while(true){ const {value,done}=await reader.read(); buffer+=decoder.decode(value||new Uint8Array(),{stream:!done}); const lines=buffer.split('\n'); buffer=lines.pop(); for(const line of lines){if(line.trim())accept(JSON.parse(line));} if(done){if(buffer.trim())accept(JSON.parse(buffer));break;} }
     if(!completed) throw new Error('응답이 완료되기 전에 연결이 종료됐습니다.');
     if(selectedSource && (returnedScope?.source!==selectedSource || sources.some(s=>s.source!==selectedSource))) throw new Error('서버에서 대상 문서 적용을 확인하지 못했습니다. 서버를 재시작하고 다시 질문해주세요.');
-    if(useRag) AnswerUI.render(out,answer,verification,sources);
+    if(useRag) AnswerUI.render(out,answer,verification,sources,originalNames);
     if(useRag) { const note=document.createElement('p'); note.className='answer-scope'; note.textContent='검색 범위: '+(selectedSource||'전체 Wiki·업로드 문서'); out.append(note); }
     $('messages').scrollTop=useRag?Math.max(0,out.offsetTop-12):$('messages').scrollHeight;
   } catch(error) { out.textContent=`오류: ${error.message}`; $('metrics').textContent='요청 실패'; }
@@ -226,7 +238,6 @@ $('reindex').addEventListener('click',async()=>{ $('knowledgeStatus').textConten
 $('uploadDocument').addEventListener('click',async()=>{
   const file=$('documentFile').files[0];
   if(!file){message('assistant','추가할 .md, .txt 또는 .pdf 파일을 선택하세요.');return;}
-  if(file.size>5*1024*1024){message('assistant','파일은 최대 5MB까지 추가할 수 있습니다.');return;}
   $('knowledgeStatus').textContent='문서 처리 중…';$('uploadDocument').disabled=true;
   try {
     const response=await fetch('/documents/upload',{method:'POST',headers:{'Content-Type':'application/octet-stream','X-Filename':encodeURIComponent(file.name)},body:file});

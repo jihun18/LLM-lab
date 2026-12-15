@@ -191,6 +191,15 @@ def grounded_response(
                 "verification": {"passed": False, "method": "missing_query_requirements",
                                  "requirements": requirements,
                                  "issues": ["부족한 요구 근거: " + item for item in requirements["missing"]]}}
+    from .product_comparison import product_comparison_answer
+    feature_copy = product_comparison_answer(prompt, results) if allow_text_extraction else None
+    if feature_copy:
+        answer, used, verification = feature_copy
+        return {"model": "deterministic-requirements", "requested_model": model,
+                "execution_path": "product_comparison_source_copy", "answer": answer,
+                "answer_status": "partial", "sources": source_payload(used),
+                "verification": verification, "elapsed_seconds": round(time.perf_counter() - started, 3),
+                "eval_count": 0, "tokens_per_second": None}
     comparison = deterministic_role_comparison(prompt, results) if allow_text_extraction else None
     if comparison:
         answer, verification = comparison
@@ -277,6 +286,16 @@ def grounded_response(
         verification = {"passed": False, "method": "answer_requirements_missing",
                         "previous_verification": verification,
                         "issues": ["답변 요구 누락: " + item for item in omissions]}
+    from .specification_scope import battery_specification_answer
+    if citation_verification is None and verification.get("passed") is False:
+        spec_copy = battery_specification_answer(prompt, selected_results)
+        if spec_copy:
+            copied_answer, copied_results, copied_verification = spec_copy
+            copied_verification["rejected_answer_verification"] = verification
+            return {**response, "answer": copied_answer,
+                    "verification": copied_verification,
+                    "answer_status": "partial", "sources": source_payload(copied_results),
+                    "execution_path": "qualified_specification_source_copy"}
     # Never stream an answer already known to fail verification. Do not include
     # the rejected body in normal API responses or browser events.
     blocked = verification.get("passed") is False
@@ -326,6 +345,20 @@ def rag_response(
     # Frozen-context/model comparison calls grounded_response directly, so
     # follow-up retrieval cannot silently alter their controlled evidence.
     if not unsupported_query_anchors(prompt, results):
+        from .specification_scope import battery_specification_answer
+        from .product_comparison import product_comparison_answer
+        specification_copy = battery_specification_answer(prompt, results)
+        feature_copy = product_comparison_answer(prompt, results) if not specification_copy else None
+        specification_copy = specification_copy or feature_copy
+        if specification_copy:
+            answer, used, verification = specification_copy
+            elapsed = round(time.perf_counter() - started, 3)
+            return {"model": "deterministic-requirements", "requested_model": model,
+                    "execution_path": "product_comparison_source_copy" if feature_copy else "qualified_specification_source_copy", "answer": answer,
+                    "answer_status": "partial", "sources": source_payload(used),
+                    "verification": verification, "search_mode": search_mode,
+                    "retrieval_followups": trace, "search_seconds": elapsed,
+                    "elapsed_seconds": elapsed, "eval_count": 0, "tokens_per_second": None}
         results, requirement_trace = supplement_role_evidence(prompt, results, knowledge, search_mode)
         trace.extend(requirement_trace)
         copied = requirement_source_answer(prompt, results)

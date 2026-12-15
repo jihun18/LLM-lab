@@ -1,12 +1,14 @@
 import json
 from pathlib import Path
 from urllib.parse import unquote
+from tempfile import TemporaryFile
+from starlette.concurrency import run_in_threadpool
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, StreamingResponse
 
 from core.config import settings
-from core.document_ingest import DocumentIngestError, DocumentIngestor, MAX_UPLOAD_BYTES
+from core.document_ingest import DocumentIngestError, DocumentIngestor, DocumentTooLarge, upload_limit_message
 from core.search import SearchKnowledge
 from core.model_modes import build_model_modes
 from core.ollama_client import OllamaClient, OllamaError
@@ -91,7 +93,17 @@ def knowledge_reindex() -> dict:
 
 @app.get("/documents")
 def document_list() -> dict:
-    return {"documents": documents.list_documents()}
+    return {"documents": documents.list_documents(), "max_upload_bytes": documents.max_bytes}
+
+
+@app.get("/documents/original/{name}")
+def document_original(name: str):
+    original = documents.original_file(name)
+    if not original:
+        raise HTTPException(status_code=404, detail="보관된 원본이 없습니다.")
+    path, filename = original
+    return FileResponse(path, filename=filename, media_type="application/octet-stream",
+                        headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
 
 
 @app.post("/documents/upload")
@@ -99,14 +111,24 @@ async def document_upload(request: Request) -> dict:
     encoded_filename = request.headers.get("x-filename", "")
     filename = unquote(encoded_filename)
     content_length = request.headers.get("content-length")
-    if content_length and int(content_length) > MAX_UPLOAD_BYTES:
-        raise HTTPException(status_code=413, detail="파일은 최대 5MB까지 업로드할 수 있습니다.")
-    data = await request.body()
+    if content_length and not (content_length.isascii() and content_length.isdecimal() and len(content_length) <= 20):
+        raise HTTPException(status_code=400, detail="잘못된 파일 크기입니다.")
+    if content_length and int(content_length) > documents.max_bytes:
+        raise HTTPException(status_code=413, detail=upload_limit_message(documents.max_bytes))
     try:
-        document = documents.ingest(filename, data)
+        with TemporaryFile() as staged:
+            size = 0
+            async for block in request.stream():
+                size += len(block)
+                if size > documents.max_bytes:
+                    raise DocumentTooLarge(upload_limit_message(documents.max_bytes))
+                await run_in_threadpool(staged.write, block)
+            document = await run_in_threadpool(documents.ingest_stream, filename, staged)
+    except DocumentTooLarge as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
     except DocumentIngestError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {"document": document, "knowledge": knowledge.reindex()}
+    return {"document": document, "knowledge": await run_in_threadpool(knowledge.reindex)}
 
 
 @app.post("/rag/chat")

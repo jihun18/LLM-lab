@@ -13,6 +13,11 @@ def verify_text_contracts(question, answer, results):
     body = re.sub(r"\[출처:[^\]]+\]", "", answer)
     checks = []
     issues = []
+    from .specification_scope import battery_specification_issues
+    spec_issues = battery_specification_issues(question, body, results)
+    if spec_issues:
+        checks.append({"type": "qualified_battery_specification"})
+        issues.extend(spec_issues)
     if any(word in question for word in ("역할", "용도", "무슨 용", "각각")):
         for result in results:
             pairs = re.findall(r"(?m)^-\s+([^:\n]+):\s*\*\*([^*\n]+)\*\*\s*$", result.text)

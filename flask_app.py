@@ -1,11 +1,13 @@
 import json
 from pathlib import Path
 from urllib.parse import unquote
+from tempfile import TemporaryFile
 
 from flask import Flask, Response, jsonify, request, send_file
 
 from core.config import settings
-from core.document_ingest import DocumentIngestError, DocumentIngestor, MAX_UPLOAD_BYTES
+from core.document_ingest import (DocumentIngestError, DocumentIngestor, DocumentTooLarge,
+                                 UPLOAD_BLOCK_BYTES, upload_limit_message)
 from core.search import SearchKnowledge, SEARCH_MODES
 from core.model_modes import build_model_modes
 from core.ollama_client import OllamaClient, OllamaError
@@ -62,17 +64,38 @@ def knowledge_reindex():
 
 @app.get("/documents")
 def document_list():
-    return jsonify(documents=documents.list_documents())
+    return jsonify(documents=documents.list_documents(), max_upload_bytes=documents.max_bytes)
+
+
+@app.get("/documents/original/<name>")
+def document_original(name):
+    original = documents.original_file(name)
+    if not original:
+        return jsonify(detail="보관된 원본이 없습니다."), 404
+    path, filename = original
+    response = send_file(path, as_attachment=True, download_name=filename, mimetype="application/octet-stream")
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @app.post("/documents/upload")
 def document_upload():
     filename = unquote(request.headers.get("x-filename", ""))
     content_length = request.content_length
-    if content_length and content_length > MAX_UPLOAD_BYTES:
-        return jsonify(detail="파일은 최대 5MB까지 업로드할 수 있습니다."), 413
+    if content_length and content_length > documents.max_bytes:
+        return jsonify(detail=upload_limit_message(documents.max_bytes)), 413
     try:
-        document = documents.ingest(filename, request.get_data())
+        with TemporaryFile() as staged:
+            size = 0
+            for block in iter(lambda: request.stream.read(UPLOAD_BLOCK_BYTES), b""):
+                size += len(block)
+                if size > documents.max_bytes:
+                    raise DocumentTooLarge(upload_limit_message(documents.max_bytes))
+                staged.write(block)
+            document = documents.ingest_stream(filename, staged)
+    except DocumentTooLarge as exc:
+        return jsonify(detail=str(exc)), 413
     except DocumentIngestError as exc:
         return jsonify(detail=str(exc)), 400
     return jsonify(document=document, knowledge=knowledge.reindex())

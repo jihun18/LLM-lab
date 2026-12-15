@@ -95,6 +95,17 @@ def requested_unit(question: str) -> str | None:
     normalized = question.lower().replace(" ", "")
     if "token/s" in normalized or "토큰/초" in normalized or "속도" in normalized:
         return "token/s"
+    # Battery runtime/charging duration is not an inference-time table query.
+    # Keep explicit second/latency requests on the existing metric path; other
+    # battery durations still go through structured source-value verification.
+    battery_duration = "배터리" in normalized and any(
+        word in normalized for word in ("사용", "운용", "지속", "작동", "가동", "충전", "몇시간")
+    )
+    explicit_latency = any(word in normalized for word in (
+        "응답시간", "처리시간", "추론시간", "생성시간", "몇초", "초단위",
+    ))
+    if battery_duration and not explicit_latency:
+        return None
     calendar = any(word in normalized for word in ("날짜", "일정", "마감", "시작시간", "행사", "시각"))
     duration = any(word in normalized for word in ("응답시간", "처리시간", "소요시간", "평균시간", "몇초", "걸리"))
     if duration or ("시간" in normalized and not calendar):

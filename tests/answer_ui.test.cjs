@@ -20,6 +20,39 @@ const verification = {method: 'deterministic_requirement_copy', passed: null, mi
 const text = '검색된 Wiki 원문에서 확인한 항목:\n- Tool의 역할: API\n  [출처: roles.md#역할]\n\n확인하지 못한 항목:\n- Other의 역할 (검색 근거 부족)\n질문 전체가 해결된 것은 아닙니다.';
 const flatten = node => [node.textContent, ...node.children.map(flatten)].join('\n');
 
+test('original download is shown only for registered upload identities', () => {
+  const good = 'Uploads/test-0123456789.md';
+  const other = 'Uploads/../test-0123456789.md';
+  const out = new Element('div');
+  ui.render(out, '답변', null, [{source:good,heading:'PDF 2페이지'}, {source:other,heading:'제목'}],
+    new Map([[good, '시험성적서.pdf'], [other, '표시만']]));
+  const find = node => [...(node.tag === 'a' ? [node.href] : []), ...node.children.flatMap(find)];
+  assert.deepEqual(find(out), ['/documents/original/test-0123456789.md']);
+  assert.match(flatten(out), /시험성적서.pdf · PDF 2페이지/);
+});
+
+test('qualified battery copy preserves target and caution as partial evidence', () => {
+  const missing = ['원문 기록을 넘는 확정 판매 사양·보장 여부'];
+  const text = '검색된 Wiki 원문에서 확인한 항목:\n- 배터리 목표·사양 관련 원문:\n배터리 운용 목표는 7시간이다. 개발 설계 기준이며 최종 사양 확인이 필요하다.\n[출처: product.md#사양]\n\n확인하지 못한 항목:\n- ' + missing[0] + '\n확인한 항목만 답했으며 질문 전체가 해결된 것은 아닙니다.';
+  const p = ui.plan(text, {method: 'deterministic_requirement_copy', passed: null, missing_items: missing}, [{source:'product.md',heading:'사양'}]);
+  assert.equal(p.kind, 'partial');
+  assert.match(p.confirmed, /목표는 7시간/);
+  assert.match(p.confirmed, /최종 사양 확인/);
+  assert.equal(p.missing.length, 1);
+  assert.ok(!p.confirmed.includes('확인하지 못한 항목:'));
+});
+
+test('feature comparison copy keeps original ownership and negative conditions visible', () => {
+  const missing = ['원문에 없는 기능 차이는 추정하지 않음'];
+  const original = '제품 B는 제품 A의 기능에 태그 탐지를 추가했다.\n제품 A의 태그 지원 여부는 확정하지 않는다.';
+  const text = '검색된 Wiki 원문에서 확인한 항목:\n- 추가 기능 비교 관련 원문:\n' + original + '\n[출처: features.md#기능]\n\n확인하지 못한 항목:\n- ' + missing[0] + '\n확인한 항목만 답했으며 질문 전체가 해결된 것은 아닙니다.';
+  const p = ui.plan(text, {method:'deterministic_requirement_copy',passed:null,missing_items:missing}, [{source:'features.md',heading:'기능'}]);
+  assert.equal(p.kind, 'partial');
+  assert.ok(p.confirmed.includes(original));
+  assert.ok(!p.confirmed.includes('제품 A는 제품 B의 기능에'));
+  assert.equal(p.missing.length, 1);
+});
+
 test('partial copy splits confirmed evidence without calling full answer verified', () => {
   const p = ui.plan(text, verification, sources);
   assert.equal(p.kind, 'partial');
