@@ -1,102 +1,52 @@
-# privAI — 검증형 로컬 RAG 실험실
+# PrivAI — 문서에서 답과 원본을 함께 찾는 로컬 AI
 
-2026-10-06: 로컬 의미 검색과 하이브리드 검색 실험을 추가했다. 화면에서 검색 방식을
-선택할 수 있고 `python search_evaluation.py`로 24문항 비교를 실행한다.
-후속 다국어 실험에서 EmbeddingGemma 하이브리드 Top-1 79.2%, 근거 없음 4문항 모두
-거절을 기록했다. 검색 기본값은 BM25로 유지하며 의미·하이브리드 옵션에는
-EmbeddingGemma와 별도 12문항으로 교정한 근거 하한을 적용한다.
-자세한 결과와 실행법은 [검색 실험 기록](docs/SEARCH-EXPERIMENT.md)을 참고한다.
-후속 [실패 분석·질문 조건 검증](docs/SEARCH-FAILURE-ANALYSIS.md)에서 기존 실패 5문항,
-새 평가 질문 12개, 추가 확인 6개, 1.7B/4B 답변 비교 및 사람 검토 절차를 기록했다.
-저장된 답변의 [AI 원문 대조 검토](docs/AI-ANSWER-REVIEW.md)도 추가했다. 사람 평가는 별도로 필요하다.
-수정 후 [1.7B·4B·양자화7B 비교](docs/THREE-MODEL-COMPARISON.md)를 완료했다.
-실제 생성4문항 웜 평균은17.052/29.252/35.738초였으며 기본 모델은1.7B를 유지한다.
-후속 [근거 길이 실험](docs/CONTEXT-LENGTH-EXPERIMENT.md)에서는 시간을 줄였지만
-1.7B의 역할 혼동·목록 누락이 확인돼 기본 축약 적용을 보류했다.
+> **프로젝트 상태: 현재 범위에서 개발을 마무리했습니다 (2026-12-15).**
+>
+> 저장소는 단일 PC용 문서 검색·질의응답 실험의 기록으로 남깁니다. 회사 전체 문서를 대상으로 한 범용 답변 서비스나 다중 사용자 배포로는 확장하지 않습니다.
 
-privAI는 외부 LLM API 없이 Windows PC에서 Ollama 경량 모델을 실행하고, 로컬 문서를 검색해 출처와 검증 상태를 함께 보여주는 개인용 AI 실험 프로젝트입니다.
+PrivAI는 시험성적서, 제품 사양서, 업무 안내서 같은 문서를 내 PC에서 검색하고, **답변과 함께 근거가 된 파일명과 PDF 페이지 또는 문서 내 제목**을 보여주는 도구입니다. Windows에서 Ollama로 모델을 실행하므로 등록한 문서와 질문을 외부 AI API로 보내지 않습니다.
 
-현재 버전은 **v0.1.0 — 검증형 로컬 RAG MVP**입니다.
+> 예: “시험성적서에서 배터리 사용 시간은 실측값이야, 아니면 목표값이야? 근거 페이지를 보여줘.”
 
-## 현재 구현된 기능
+[빠른 시작](#빠른-시작) · [첫 질문 해보기](#첫-테스트) · [폴더 일괄 등록](#폴더-일괄-등록) · [프로젝트 상태](docs/PROJECT-STATUS.md)
 
-2026-10-22: [선택 문서 제출 검색 회복](docs/SUBMISSION-RETRIEVAL-RECOVERY-20261022.md)에서
-첫 검색이 빈 제출 질문에 한해 같은 문서 안에서 절 제목으로 보충 검색한다.
-전체 pytest 599개 통과이며, 문서 밖 검색이나 검색 하한 완화는 하지 않는다.
+## 여기서 마무리한 이유
 
-2026-10-22: [제출 안내 표현 후속](docs/SUBMISSION-COMPLETENESS-20261022.md)에서
-접수 문맥의 ‘파일만 내면 끝나?’와 추가 자료·동의 질문도 원문 안내로 연결한다.
-전체 pytest 588개 통과이며, 충분 여부의 일반 의미를 자동 판정하는 기능은 아니다.
+- **정확한 출처와 정확한 답변은 별개입니다.** 처음 보는 문서로 시험했을 때, 맞는 문서를 검색하고도 구판을 인용하거나 다른 모델의 사양을 끌어오는 문제가 있었습니다. 일부 복합 질문은 확인된 항목까지 통째로 보류되거나 시간이 초과됐습니다.
+- **원문 검색으로 범위를 좁혀도 확인 작업은 남았습니다.** 모델 생성 없이 파일·페이지 후보와 발췌를 보여주는 방식을 로컬에서 시험했습니다. 브로셔 2종의 고정 질문 10개에서 맞는 파일과 페이지가 상위 3개에 들어온 경우는 일반 전체 키워드 검색 6개에서 원문 검색 10개로 늘었지만, 바로 보이는 발췌에 필요한 단서가 모두 담긴 경우는 6개였습니다. PDF 표와 줄바꿈이 깨지거나 문서 버전·언어를 구분하기 어려운 경우도 있었습니다.
+- **실제 업무에서의 시간 절약은 입증하지 못했습니다.** 위 수치는 소규모 내부 실험 결과이며, 다른 문서에도 같은 성능을 보이거나 탐색기보다 원문을 빨리 찾는다는 뜻이 아닙니다. 이 한계를 고려해 현재 범위에서 개발을 마무리합니다.
 
-2026-10-22: [대상 문서 선택](docs/DOCUMENT-SCOPE-20261022.md)에서 업로드 문서를
-선택해 그 문서 안에서만 질문할 수 있다. 전체 pytest 571개 통과이며,
-검색 범위 제한과 답변 의미·완전성 검증은 별개다.
+## 이 저장소에서 실행할 수 있는 기능
 
-2026-10-22: [제출 안내 누락 후속 개선](docs/SUBMISSION-COMPLETENESS-20261022.md)에서
-제출 목록·추가 자료·동의 항목을 보존하고 요청 단계별로 구분한다.
-전체 pytest 549개 통과이며, 검색된 구간 밖의 완전성을 보장하지는 않는다.
+- **문서 검색:** PDF·TXT·Markdown을 개별 또는 폴더 단위로 등록하고, 전체 등록 문서와 Wiki 또는 선택한 문서 하나에서 검색합니다.
+- **근거와 원본:** 답변의 참고 근거에서 출처를 확인하고, 원본까지 보관된 문서는 다운로드할 수 있습니다.
+- **조건 보존:** 날짜·금액·단위 등 일부 항목을 원문과 대조합니다. 지원하는 질문에서는 배터리 목표와 보장 여부를 구분하고 제품별 기능을 원문 그대로 보여줍니다. 확인하지 못한 항목은 나눠 표시하지만, 모든 답변의 정확성을 보장하지는 않습니다.
 
-2026-10-22: [실제 PDF 후속 개선](docs/PDF-GROUNDING-FOLLOWUP-20261022.md)으로
-PDF 행 추출·검색·수치 검증을 보완했다. pytest 535개를 통과했으나, 실제 모델의
-답변 완전성과 일반 의미 검증은 여전히 제한적이다. 기존 PDF는 재업로드가 필요하다.
+**현재 범위: 단일 PC에서 사용하는 문서 검색 MVP.** 공유폴더 자동 동기화, 직원별 접근 권한, 스캔 PDF OCR은 아직 지원하지 않습니다.
 
-2026-10-22: [사용 질문 10개 후속 개선](docs/PROJECT-FACTS-FOLLOWUP-20261022.md)에서
-표의 대상별 화면·포트 연결, 전체 시간 누락, 부분 답변과 연동 추측 문제를 보완했다.
-모델 모드·프로젝트 요약은 문서 기록과 최신 상태 미확인을 구분한다.
-개발 회귀를 포함한 pytest 499개 통과이며, 새로운 독립 평가 정확도는 아니다.
-
-- Ollama의 1.7B·4B Instruct·양자화 7B Instruct 로컬 추론
-- 실측 결과 기반 빠른·균형·정밀 모델 모드
-- FastAPI REST API와 `privAI.html` 채팅 화면
-- 공통 Wiki RAG를 사용하는 Flask·Streamlit 비교 데모
-- NDJSON 기반 응답 표시
-- Obsidian Markdown Wiki 자동 색인
-- 저사양용 BM25 검색과 상대 점수 기반 검색 노이즈 제거
-- Markdown·TXT·텍스트 PDF 로컬 업로드
-- 업로드 문서의 Markdown 변환과 자동 재색인
-- 답변 출처 파일·제목 표시
-- Markdown 표의 속도·시간 열 구조 분석
-- 날짜·금액·단위 수치의 근거 원문 대조
-- 모델 속도·형식 준수 자동 벤치마크
-- 13문항 RAG 검색·답변·출처·거절·응답시간 평가
-
-## 목표 환경
-
-| 항목 | 기준 환경 |
-|---|---|
-| OS | Windows 11 Pro |
-| CPU | Intel Core i3-7100 3.90GHz |
-| RAM | 16GB (초기 기준 8GB) |
-| GPU | Intel HD Graphics 630 |
-| Python | 3.12.10 |
-| 추론 | Ollama CPU 중심 추론 |
-
-이 프로젝트는 고성능 GPU가 없는 PC에서도 작동하는 것을 중요한 설계 조건으로 삼습니다.
+로컬에서 추가로 시험한 **원문 찾기 버튼**, **하위 폴더 일괄 등록**, **Windows 더블클릭 실행**은 이 브랜치의 배포 기능에 포함되지 않습니다.
 
 ## 빠른 시작
 
 ### 1. Ollama 모델 준비
 
+Ollama를 설치하고 실행한 뒤, 저장소 폴더에서 기본 모델을 내려받습니다.
+
 ```powershell
 & "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" pull qwen3:1.7b
-& "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" pull qwen3:4b-instruct
-& "$env:LOCALAPPDATA\Programs\Ollama\ollama.exe" pull qwen2.5:7b-instruct
 ```
 
-### 2. Python 환경 준비
+### 2. Python 3.12 환경 준비
 
 ```powershell
 python -m venv .venv
-Set-ExecutionPolicy -Scope Process Bypass
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
 ```
 
 ### 3. FastAPI 실행
 
 ```powershell
-python -m uvicorn app:app --host 127.0.0.1 --port 8000
+.\.venv\Scripts\python.exe -m uvicorn app:app --host 127.0.0.1 --port 8000
 ```
 
 - 채팅 화면: http://127.0.0.1:8000
@@ -107,38 +57,39 @@ python -m uvicorn app:app --host 127.0.0.1 --port 8000
 
 ## 첫 테스트
 
+화면에서 [예제 문서](samples/sample-policy.txt)를 추가하고 **대상 문서**로 선택한 뒤 질문합니다.
+
+> 샘플 청년 AI 개발 지원금은 얼마이고 신청 마감일은 언제야?
+
+예제 문서의 **월 10만 원**, **2026년 9월 30일**과 참고 근거가 표시되는지 확인하세요.
+
+## 폴더 일괄 등록
+
 PDF는 파일당 최대 100 MiB·100페이지(추출 텍스트 200만 자), TXT/Markdown은
 최대 5 MiB입니다. 새로 등록한 문서는 답변의 참고 근거에서 원본을 다운로드할 수
 있습니다. 이전에 추출문만 등록한 파일은 원본을 다시 등록해야 합니다.
 
-한 폴더의 문서를 묶어 등록하려면 먼저 후보를 확인한 뒤 `--apply`를 붙입니다.
+지정한 폴더의 문서를 묶어 등록하려면 명령줄에서 후보를 먼저 확인한 뒤
+`--apply`를 붙이세요.
 
 ```powershell
-python import_documents.py "D:\시험성적서"
-python import_documents.py "D:\시험성적서" --apply
+.\.venv\Scripts\python.exe import_documents.py "D:\시험성적서"
+.\.venv\Scripts\python.exe import_documents.py "D:\시험성적서" --apply
 ```
 
-하위 폴더는 포함하지 않습니다. 등록은 복사본을 만드는 일회성 작업으로,
+이 브랜치에서는 지정한 폴더 바로 아래 있는 지원 파일만 등록합니다.
+등록은 복사본을 만드는 일회성 작업으로,
 수정·삭제를 자동 반영하지 않으며 수정본을 재등록하면 두 버전이 검색될 수 있습니다.
 서버가 켜져 있으면 재색인 후 새로고침합니다. 원본은 로컬 `.privai-originals/`에
 보관됩니다. 사용자별 파일 권한이 없으므로 서버를 외부에 노출하지 마세요.
 
-화면에서 `samples/sample-policy.txt`를 선택하고 `문서 추가`를 누른 뒤 질문합니다.
-
-```text
-샘플 청년 AI 개발 지원금은 얼마이고 신청 마감일은 언제야?
-```
-
-정상 결과에는 다음 정보가 표시됩니다.
-
-- 월 10만원
-- 2026년 9월 30일
-- `Uploads/...md#문서 내용` 출처
-- `금액·날짜·단위 검증 통과`
-
 ## 프레임워크 비교 실행
 
+아래 명령을 실행하기 전 가상 환경을 활성화하세요.
+
 ```powershell
+.\.venv\Scripts\Activate.ps1
+
 # Flask — http://127.0.0.1:5000
 python flask_app.py
 
@@ -177,7 +128,7 @@ python rag_evaluation.py --models qwen3:1.7b
 python rag_evaluation.py --models qwen3:1.7b --case-ids verification_states upload_flow
 ```
 
-현재 자동 테스트는 **450개**입니다. 벤치마크 결과는 로컬 `benchmark-results/`에 JSON·CSV·Markdown으로 생성되며 Git에는 포함되지 않습니다.
+벤치마크 결과는 로컬 `benchmark-results/`에 JSON·CSV·Markdown으로 생성되며 Git에는 포함되지 않습니다.
 
 [부분 답변 화면](docs/PARTIAL-ANSWER-UI-20261022.md)은 확인한 원문과 근거 부족·충돌 항목을 나누고 ‘질문 전체 미해결’을 명시합니다. 출처·검사 범위·전체 응답은 펼쳐볼 수 있으며, 일반 생성이나 수치 검사를 전체 의미 검증으로 표시하지 않습니다.
 
@@ -224,6 +175,14 @@ v3는 부모 표 취득 안의 준비·생성·열거·종료를 ON에서만 분
 [역할·필수 문구 검증 보강](docs/TEXT-CONTRACT-VALIDATION.md): 기존 축약 실험 답변의 역할 교환과 문구 누락을 재검사했다. 제한 규칙이며 전체 문장 의미 검증은 아니다.
 
 ## 실험 결과 요약
+
+초기 실험 환경은 Windows 11 Pro, Intel Core i3-7100, RAM 16GB(초기 8GB),
+Intel HD Graphics 630, Python 3.12.10의 CPU 중심 Ollama 구성이었습니다.
+기본 모델은 1.7B이며, 4B·양자화 7B 선택 모드도 비교했습니다.
+
+- 검색: [BM25·의미·하이브리드 비교](docs/SEARCH-EXPERIMENT.md), [실패 분석](docs/SEARCH-FAILURE-ANALYSIS.md), [답변 원문 대조](docs/AI-ANSWER-REVIEW.md)
+- 모델: [1.7B·4B·양자화 7B 비교](docs/THREE-MODEL-COMPARISON.md), [근거 길이 실험](docs/CONTEXT-LENGTH-EXPERIMENT.md)
+- 문서 답변: [대상 문서 선택](docs/DOCUMENT-SCOPE-20261022.md), [선택 문서 검색 회복](docs/SUBMISSION-RETRIEVAL-RECOVERY-20261022.md), [제출 안내 처리](docs/SUBMISSION-COMPLETENESS-20261022.md), [PDF 추출·수치 검증](docs/PDF-GROUNDING-FOLLOWUP-20261022.md), [프로젝트 문서 질문 점검](docs/PROJECT-FACTS-FOLLOWUP-20261022.md)
 
 13문항 BM25 최초 기준선은 Top-1 53.8%, Top-3 76.9%였으며 검색 개선 후
 Top-1 100%, Top-3 100%를 기록했다. 검색 방식 변경은 이 고정 문항에서 정확도와
@@ -297,8 +256,8 @@ local-llm-web-lab/
 ## 개인정보 보호
 
 - 업로드 파일은 외부 LLM API로 보내지 않습니다.
-- 변환된 문서는 `wiki/Uploads/`에 저장됩니다.
-- `wiki/Uploads/*`, `.env`, 가상환경과 벤치마크 원본은 Git에서 제외됩니다.
+- 변환된 문서는 `wiki/Uploads/`에, 새로 보관하는 원본은 `.privai-originals/`에 저장됩니다.
+- 업로드 문서와 원본, `.env`, 가상환경, 벤치마크 원본은 Git에서 제외됩니다.
 - GitHub에는 `samples/`의 가상 데이터만 올리는 것을 원칙으로 합니다.
 - 스캔 PDF OCR, 악성 PDF 격리와 다중 사용자 권한 제어는 아직 구현되지 않았습니다.
 
